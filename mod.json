@@ -1,0 +1,219 @@
+{
+	"geode": "6.2.0",
+	"gd": {
+		"win": "2.2091"
+	},
+	"id": "ksol72.laser-guard",
+	"name": "Evil GothamChess",
+	"version": "1.9.0",
+	"developer": "KSol72",
+	"description": "He sits in the corner, lasers whatever killed you and celebrates when you win. Contact: KSol on Discord.",
+	"links": {
+		"source": "https://github.com/KSol72/laser-guard"
+	},
+	"tags": ["gameplay", "joke", "offline"],
+	"resources": {
+		"sprites": ["resources/*.png"],
+		"files": ["resources/*.wav"]
+	},
+	"settings": {
+		"banner": {
+			"type": "custom:banner"
+		},
+		"general-title": {
+			"name": "General",
+			"type": "title"
+		},
+		"enabled": {
+			"name": "Evil GothamChess",
+			"description": "Turns the <cy>whole mod</c> on or off.",
+			"type": "bool",
+			"default": true
+		},
+		"only-on-death": {
+			"name": "Only Show On Death",
+			"description": "He stays hidden while you play and only appears <cr>angry</c> when you die. Winning is still celebrated, unless you turn that off below.",
+			"type": "bool",
+			"default": false,
+			"enable-if": "enabled"
+		},
+		"practice-disabled": {
+			"name": "Disable In Practice Mode",
+			"description": "Hides him completely in practice mode. When this is off, he only gets <cr>angry</c> there when you die: no lasers, no talking and your normal respawn time.",
+			"type": "bool",
+			"default": false,
+			"enable-if": "enabled"
+		},
+		"lasers-title": {
+			"name": "Lasers",
+			"type": "title"
+		},
+		"lasers": {
+			"name": "Shoot Lasers",
+			"description": "Lets him laser what killed you. When this is off, he still gets <cr>angry</c> and talks when you die, but nothing explodes, there are no rampages and you keep your <cg>normal respawn time</c>.",
+			"type": "bool",
+			"default": true,
+			"enable-if": "enabled"
+		},
+		"respawn-time": {
+			"name": "Respawn Time",
+			"description": "Seconds between <cr>dying</c> and <cg>respawning</c>. The lasers speed up or slow down to fit. <cy>0.2</c> is the fastest at which you can still see everything. Rampages speed up too, but take longer.",
+			"type": "float",
+			"default": 2.35,
+			"min": 0.2,
+			"max": 5,
+			"control": {
+				"slider": true,
+				"slider-step": 0.05,
+				"input": true
+			},
+			"enable-if": "enabled && lasers"
+		},
+		"volume": {
+			"name": "Laser Volume",
+			"description": "How loud the lasers and explosions are. Your in-game <cy>SFX volume</c> counts too.",
+			"type": "float",
+			"default": 1,
+			"min": 0,
+			"max": 2,
+			"control": {
+				"slider": true,
+				"slider-step": 0.05,
+				"input": true
+			},
+			"enable-if": "enabled && lasers"
+		},
+		"only-killer": {
+			"name": "Only Destroy What Killed You",
+			"description": "He destroys <cy>only the object that killed you</c>. When this is off, he also destroys everything that touches you or is within one grid square of you. Rampages still destroy everything on screen, unless you turn them off below.",
+			"type": "bool",
+			"default": false,
+			"enable-if": "enabled && lasers"
+		},
+		"stay-destroyed": {
+			"name": "Objects Stay Destroyed",
+			"description": "Destroyed objects are still <cr>gone</c> in your next attempts, until you leave the level and open it again. <cg>Portals, speed changes, orbs, pads, coins and keys</c> can't be destroyed while this is on. While objects are missing the level is in <cy>Testmode</c>, so no progress is saved.",
+			"type": "bool",
+			"default": false,
+			"enable-if": "enabled && lasers"
+		},
+		"rampage-title": {
+			"name": "Rampage",
+			"type": "title"
+		},
+		"rampage-enabled": {
+			"name": "Allow Rampage",
+			"description": "Gives every death a chance that he destroys <cr>everything</c> on screen instead of just what killed you.",
+			"type": "bool",
+			"default": true,
+			"enable-if": "enabled && lasers"
+		},
+		"rampage-odds": {
+			"name": "Rampage Odds (1 in ...)",
+			"description": "How rare a rampage is. <cy>10</c> means 1 in 10 deaths, <cy>1</c> means every death.",
+			"type": "int",
+			"default": 10,
+			"min": 1,
+			"max": 1000,
+			"control": {
+				"slider": false,
+				"input": true,
+				"arrows": true,
+				"arrow-step": 1,
+				"big-arrows": true,
+				"big-arrow-step": 10
+			},
+			"enable-if": "enabled && lasers && rampage-enabled"
+		},
+		"celebrate-title": {
+			"name": "Winning",
+			"type": "title"
+		},
+		"celebrate": {
+			"name": "Angel When You Win",
+			"description": "He turns into a glowing, happy <cy>angel</c> when you beat a level. Practice mode does not count.",
+			"type": "bool",
+			"default": true,
+			"enable-if": "enabled"
+		},
+		"celebrate-sound": {
+			"name": "Celebration Audio",
+			"description": "Plays the celebration audio when he turns into an angel.",
+			"type": "bool",
+			"default": true,
+			"enable-if": "enabled && celebrate"
+		},
+		"celebrate-volume": {
+			"name": "Celebration Volume",
+			"description": "How loud the celebration audio is. Your in-game <cy>SFX volume</c> counts too. It stops getting louder right before it would crackle.",
+			"type": "float",
+			"default": 2,
+			"min": 0,
+			"max": 5,
+			"control": {
+				"slider": true,
+				"slider-step": 0.1,
+				"input": true
+			},
+			"enable-if": "enabled && celebrate && celebrate-sound"
+		},
+		"celebrate-file": {
+			"name": "Custom Audio",
+			"description": "Plays your own audio file instead of the built-in one. Use the <cy>reset button</c> to get the built-in one back.",
+			"type": "file",
+			"default": "Built-in audio",
+			"control": {
+				"filters": [
+					{
+						"description": "Audio Files",
+						"files": ["*.ogg", "*.mp3", "*.wav", "*.flac"]
+					}
+				]
+			},
+			"enable-if": "enabled && celebrate && celebrate-sound"
+		},
+		"speech-title": {
+			"name": "Talking",
+			"type": "title"
+		},
+		"speech": {
+			"name": "Speech Bubbles",
+			"description": "Lets him talk to you when you die, when you win and while you play. He never talks in practice mode.",
+			"type": "bool",
+			"default": true,
+			"enable-if": "enabled"
+		},
+		"speech-idle": {
+			"name": "Talk While Playing",
+			"description": "Also says something now and then <cy>during an attempt</c>. Turn this off if it distracts you.",
+			"type": "bool",
+			"default": true,
+			"enable-if": "enabled && speech"
+		},
+		"look-title": {
+			"name": "Size and Position",
+			"type": "title"
+		},
+		"size": {
+			"name": "Size",
+			"description": "How big he is.",
+			"type": "float",
+			"default": 1,
+			"min": 0.4,
+			"max": 2.5,
+			"control": {
+				"slider": true,
+				"slider-step": 0.05,
+				"input": true
+			},
+			"enable-if": "enabled"
+		},
+		"inside-crop": {
+			"name": "Stay Inside 16:9",
+			"description": "Moves him to the corner of the <cy>middle 16:9 part</c> of the screen, so he is still there after cropping an ultrawide recording.",
+			"type": "bool",
+			"default": false,
+			"enable-if": "enabled"
+		}
+	}
+}
