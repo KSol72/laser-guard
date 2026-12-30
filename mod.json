@@ -5,13 +5,23 @@
 	},
 	"id": "ksol72.laser-guard",
 	"name": "Evil GothamChess",
-	"version": "1.9.0",
+	"version": "1.10.0",
 	"developer": "KSol72",
-	"description": "He sits in the corner, lasers whatever killed you and celebrates when you win. Contact: KSol on Discord.",
+	"description": "A parody coach who sits in the corner, lasers whatever killed you and celebrates when you win.",
 	"links": {
 		"source": "https://github.com/KSol72/laser-guard"
 	},
-	"tags": ["gameplay", "joke", "offline"],
+	"tags": ["gameplay", "joke", "cheat", "offline"],
+	"dependencies": {
+		"eclipse.eclipse-menu": {
+			"version": ">=1.10.2",
+			"required": false
+		},
+		"legowiifun.cheat_api": {
+			"version": ">=1.2.4",
+			"required": false
+		}
+	},
 	"resources": {
 		"sprites": ["resources/*.png"],
 		"files": ["resources/*.wav"]
@@ -59,7 +69,7 @@
 			"name": "Respawn Time",
 			"description": "Seconds between <cr>dying</c> and <cg>respawning</c>. The lasers speed up or slow down to fit. <cy>0.2</c> is the fastest at which you can still see everything. Rampages speed up too, but take longer.",
 			"type": "float",
-			"default": 2.35,
+			"default": 2,
 			"min": 0.2,
 			"max": 5,
 			"control": {
@@ -92,7 +102,7 @@
 		},
 		"stay-destroyed": {
 			"name": "Objects Stay Destroyed",
-			"description": "Destroyed objects are still <cr>gone</c> in your next attempts, until you leave the level and open it again. <cg>Portals, speed changes, orbs, pads, coins and keys</c> can't be destroyed while this is on. While objects are missing the level is in <cy>Testmode</c>, so no progress is saved.",
+			"description": "Destroyed objects are still <cr>gone</c> in your next attempts, until you leave the level and open it again. <cg>Portals, speed changes, orbs, pads, coins and keys</c> can't be destroyed while this is on. This makes levels easier, so it <cr>counts as cheating</c>. While objects are missing the level is in <cy>Testmode</c>, so no progress is saved.",
 			"type": "bool",
 			"default": false,
 			"enable-if": "enabled && lasers"

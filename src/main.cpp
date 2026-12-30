@@ -1,8 +1,11 @@
 #include <Geode/Geode.hpp>
+#include <Geode/loader/GameEvent.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/utils/random.hpp>
 
+#include <eclipse.eclipse-menu/modules.hpp>
+#include <legowiifun.cheat_api/cheatAPI.hpp>
 #include "LaserShow.hpp"
 #include "Lines.hpp"
 #include "SpeechBubble.hpp"
@@ -19,7 +22,7 @@ namespace {
     float s_size = 1.f;
     float s_volume = 1.f;
     bool s_lasers = true;
-    float s_respawnTime = guard::Pace::NORMAL_TOTAL;
+    float s_respawnTime = 2.f;
     bool s_onlyKiller = false;
     bool s_stayDestroyed = false;
     bool s_rampageEnabled = true;
@@ -58,7 +61,9 @@ namespace {
     constexpr int Z_ORDER = 990;
     constexpr int Z_ORDER_WIN = 1002;
 
-    // The tag of the action with which the game waits before it respawns the player.
+    // The game runs an action on PlayLayer that waits and then respawns the player. It has no name,
+    // only this tag, with which the game itself finds it again. If a game update changes the tag,
+    // the player still respawns, just always after the game's normal time.
     constexpr int RESPAWN_TAG = 16;
     // How long explosion.wav is.
     constexpr float EXPLOSION_LENGTH = 0.85f;
@@ -108,19 +113,22 @@ public:
     bool canTalk() const { return s_speech && !m_layer->m_isPracticeMode; }
     bool isFrozen() const { return m_frozen; }
     // The guard decides when to respawn while this is true.
-    bool isHoldingRespawn() const { return m_frozen || m_respawnWaiting; }
+    bool isHoldingRespawn() const { return m_firing || m_respawnWaiting; }
 
-    // `effects` are the nodes of the game's own death effect. It plays after the lasers.
-    void onDeath(PlayerObject* player, GameObject* killer, GLubyte opacity, std::vector<Ref<CCNode>> effects) {
+    // `effects` are the nodes of the game's own death effect. The lasers replace it. `popups` are
+    // its "New Best" and similar texts, which play after the lasers.
+    void onDeath(
+        PlayerObject* player, GameObject* killer, GLubyte opacity,
+        std::vector<Ref<CCNode>> const& effects, std::vector<Ref<CCNode>> popups
+    ) {
         this->restoreObjects();
         float const percent = this->getPercent();
 
         m_player = player;
         m_opacityAfterDeath = player->getOpacity();
         player->setOpacity(opacity);
-        m_effects = std::move(effects);
-        for (auto& node : m_effects) node->setVisible(false);
-
+        for (auto& node : effects) node->setVisible(false);
+        m_popups = std::move(popups);
         // Falling out of the level has no object.
         bool const hasKiller = killer && killer != m_layer->m_anticheatSpike && killer != player;
         m_killer = hasKiller ? killer : nullptr;
@@ -146,7 +154,7 @@ public:
         m_respawnWaiting = false;
         m_aiming = false;
         m_show.clear();
-        this->endFreeze(false);
+        this->endFreeze();
         this->restoreObjects();
         if (s_enabled && s_lasers && s_stayDestroyed) {
             // The setting may have been off when something vital was destroyed.
@@ -179,8 +187,8 @@ public:
 
     // Closing the pause menu makes everything move again.
     void freezeAgain() {
-        m_paused.clear();
-        this->pauseEverything();
+        this->pauseLevel();
+        if (m_firing) this->pauseTimers();
     }
 
     // The game shows objects again on its own when they are near the screen.
@@ -205,8 +213,9 @@ public:
         this->setVisible(active);
         if (!active) {
             m_aiming = false;
-            if (m_frozen) this->finish();
+            if (m_firing) this->finish();
             if (m_respawnWaiting) this->respawn();
+            this->endFreeze();
             m_show.clear();
             m_bubble->stop();
             this->redraw();
@@ -300,7 +309,10 @@ private:
     bool m_rampage = false;
     bool m_aiming = false;
 
+    // The level stands still from the death until the next attempt.
     bool m_frozen = false;
+    // The lasers are busy. Until they are done, the game's timers and texts wait too.
+    bool m_firing = false;
     bool m_respawnWaiting = false;
     float m_untilRespawn = 0.f;
     // The last explosion that was heard.
@@ -309,7 +321,8 @@ private:
     float m_explosionVolume = 1.f;
     bool m_shakeAllowed = true;
     std::vector<Ref<CCNode>> m_paused;
-    std::vector<Ref<CCNode>> m_effects;
+    std::vector<Ref<CCNode>> m_popups;
+    std::vector<Ref<CCNode>> m_pausedPopups;
     std::vector<std::pair<CCNode*, CCPoint>> m_shaken;
     PlayerObject* m_player = nullptr;
     GLubyte m_opacityAfterDeath = 0;
@@ -688,27 +701,55 @@ private:
         m_gone.clear();
     }
 
-    void collectNodes(CCNode* node) {
+    // Finds everything in a node that moves on its own, like particles.
+    static void collectNodes(CCNode* node, std::vector<Ref<CCNode>>& nodes) {
+        // Something from another mod, whose node IDs start with the mod's ID and a slash.
+        if (std::string_view(node->getID()).contains('/')) return;
+        if (!CCDirector::get()->getScheduler()->isTargetPaused(node)) nodes.push_back(node);
         for (auto child : CCArrayExt<CCNode*>(node->getChildren())) {
-            // The pause button and touch controls have to keep working.
-            if (!child || child == this || child == m_layer->m_uiLayer) continue;
-            if (!CCDirector::get()->getScheduler()->isTargetPaused(child)) m_paused.push_back(child);
-            this->collectNodes(child);
+            if (child) collectNodes(child, nodes);
         }
     }
 
-    void pauseEverything() {
-        this->collectNodes(m_layer);
+    static void resumeNodes(std::vector<Ref<CCNode>>& nodes) {
+        // While the pause menu is open nothing is running. The game resumes it all by itself.
+        for (auto& node : nodes) {
+            if (node->isRunning()) node->resumeSchedulerAndActions();
+        }
+        nodes.clear();
+    }
+
+    // Only stops what belongs to the level. Buttons, menus and other mods go on as usual. The game's
+    // own update is skipped in GuardGameLayer.
+    void pauseLevel() {
+        m_paused.clear();
+        for (CCNode* node : { m_layer->m_objectLayer, m_layer->m_inShaderObjectLayer, m_layer->m_aboveShaderObjectLayer }) {
+            if (node) collectNodes(node, m_paused);
+        }
         for (auto& node : m_paused) node->pauseSchedulerAndActions();
-        m_layer->pauseSchedulerAndActions();
+    }
+
+    // Stops the game's texts and its timers for respawning and for the retry menu.
+    void pauseTimers() {
+        m_pausedPopups.clear();
+        for (auto& node : m_popups) collectNodes(node, m_pausedPopups);
+        for (auto& node : m_pausedPopups) node->pauseSchedulerAndActions();
+        m_layer->getActionManager()->pauseTarget(m_layer);
+    }
+
+    void resumeTimers() {
+        if (!std::exchange(m_firing, false)) return;
+        resumeNodes(m_pausedPopups);
+        m_popups.clear();
+        if (m_layer->isRunning()) m_layer->getActionManager()->resumeTarget(m_layer);
     }
 
     void freeze() {
         if (m_frozen) return;
-        m_frozen = true;
+        m_frozen = m_firing = true;
         s_frozenLayer = m_layer;
-        m_paused.clear();
-        this->pauseEverything();
+        this->pauseLevel();
+        this->pauseTimers();
 
         // "Disable explosion shake" in the game's own options.
         m_shakeAllowed = !GameManager::sharedState()->getGameVariable("0014");
@@ -721,29 +762,22 @@ private:
         for (auto const& [node, pos] : m_shaken) node->setPosition(pos + offset);
     }
 
-    void endFreeze(bool showEffects) {
+    void endFreeze() {
         if (!m_frozen) return;
         m_frozen = false;
         s_frozenLayer = nullptr;
 
         for (auto const& [node, pos] : m_shaken) node->setPosition(pos);
         m_shaken.clear();
-        for (auto& node : m_effects) node->setVisible(showEffects);
-        m_effects.clear();
         m_player->setOpacity(m_opacityAfterDeath);
-
-        // While the pause menu is open nothing is running. The game resumes it all by itself.
-        for (auto& node : m_paused) {
-            if (node->isRunning()) node->resumeSchedulerAndActions();
-        }
-        m_paused.clear();
-        if (m_layer->isRunning()) m_layer->resumeSchedulerAndActions();
+        resumeNodes(m_paused);
+        this->resumeTimers();
     }
 
-    // The lasers are done: the game continues where it stopped.
+    // The lasers are done. The level stays on the same frame until the next attempt, only the game's
+    // texts and timers go on.
     void finish() {
-        // Without enough time the game's own effect would only be seen after the respawn.
-        this->endFreeze(m_untilRespawn >= 0.2f);
+        this->resumeTimers();
         // Without auto-retry the game shows its menu instead, and after some rewards it waits
         // for a dialog to be closed. Then there is no such action and the game goes on by itself.
         m_respawnWaiting = m_layer->getActionByTag(RESPAWN_TAG) != nullptr;
@@ -751,8 +785,12 @@ private:
 
     void respawn() {
         m_respawnWaiting = false;
+        // Otherwise it could end the next attempt's death too early.
         m_layer->stopActionByTag(RESPAWN_TAG);
         m_layer->delayedResetLevel();
+        // The new attempt has already ended this. But if another mod skipped the respawn, the level
+        // must not stand still forever.
+        this->endFreeze();
 
         // The game stops all sounds when it respawns. A quick respawn must not cut off the
         // explosion, so it goes on where it was.
@@ -767,26 +805,60 @@ private:
     }
 };
 
+// Cheat API counts the active cheats separately for every list, so each report has to be taken back
+// exactly once. Its functions for all lists at once have no effect (they change a copy), so this
+// goes through them one by one. Does nothing if the player doesn't have Cheat API.
+static void reportToCheatAPI(bool cheating) {
+    for (auto list : { "ROBTOP", "DEMONLIST", "GDDL", "AREDL", "PEMONLIST", "MODMAKEROPINION" }) {
+        if (cheating) cheatAPIEvents::setCheatingOne(list);
+        else cheatAPIEvents::endCheatingOne(list);
+    }
+}
+
+// The children of a node that are not in `before`.
+static std::vector<Ref<CCNode>> newChildren(CCNode* parent, std::unordered_set<CCNode*> const& before) {
+    std::vector<Ref<CCNode>> nodes;
+    for (auto node : CCArrayExt<CCNode*>(parent->getChildren())) {
+        if (!before.contains(node)) nodes.push_back(node);
+    }
+    return nodes;
+}
+
 class $modify(GuardPlayLayer, PlayLayer) {
     struct Fields {
         GuardNode* m_guard = nullptr;
+        // Whether Testmode is on because of this mod.
         bool m_testMode = false;
+        // Whether this attempt is missing objects because of "Objects Stay Destroyed". That is a
+        // cheat, so it is reported for as long as this is true.
+        bool m_cheating = false;
+
+        ~Fields() {
+            if (m_cheating) reportToCheatAPI(false);
+        }
     };
 
+    // Both run late, which means right around the game's own code. Everything that is added to the
+    // level in between is then part of the game's death effect, and another mod's safe mode can't
+    // turn off Testmode before the game looks at it.
     static void onModify(auto& self) {
-        // Run the code after the original last, when other mods are done with the death.
-        if (!self.setHookPriority("PlayLayer::destroyPlayer", Priority::First)) {
-            log::warn("Unable to set the priority of PlayLayer::destroyPlayer");
-        }
+        (void)self.setHookPriorityPre("PlayLayer::destroyPlayer", Priority::VeryLate);
+        (void)self.setHookPriorityPre("PlayLayer::levelComplete", Priority::VeryLate);
     }
 
     // A level with missing objects is easier, so it is treated like one with a start position:
     // the game says "Testmode" and saves no progress.
     void startTestMode() {
         auto guard = m_fields->m_guard;
-        if (!guard || !guard->isMissingObjects()) return;
+        if (!guard || !guard->isMissingObjects() || m_isTestMode) return;
         m_fields->m_testMode = true;
         m_isTestMode = true;
+    }
+
+    void updateCheating() {
+        auto guard = m_fields->m_guard;
+        bool const cheating = guard && guard->isMissingObjects();
+        if (std::exchange(m_fields->m_cheating, cheating) != cheating) reportToCheatAPI(cheating);
     }
 
     bool init(GJGameLevel* level, bool dontCreateObjects) {
@@ -819,19 +891,20 @@ class $modify(GuardPlayLayer, PlayLayer) {
         GLubyte const opacity = target->getOpacity();
         std::unordered_set<CCNode*> before;
         for (auto node : CCArrayExt<CCNode*>(m_objectLayer->getChildren())) before.insert(node);
+        for (auto node : CCArrayExt<CCNode*>(this->getChildren())) before.insert(node);
 
         PlayLayer::destroyPlayer(player, object);
 
         // The game calls this function without killing the player too, and noclip blocks it.
         if (!m_playerDied) return;
 
-        std::vector<Ref<CCNode>> effects;
-        for (auto node : CCArrayExt<CCNode*>(m_objectLayer->getChildren())) {
-            if (!before.contains(node) && node->isVisible()) effects.push_back(node);
-        }
-        guard->onDeath(target, object, opacity, std::move(effects));
+        auto effects = newChildren(m_objectLayer, before);
+        std::erase_if(effects, [](auto& node) { return !node->isVisible(); });
+        guard->onDeath(target, object, opacity, effects, newChildren(this, before));
     }
 
+    // The game's respawn timer calls this. While the lasers are busy, the guard decides when to
+    // respawn and calls it himself, so this is the one place where the original can be skipped.
     void delayedResetLevel() {
         auto guard = m_fields->m_guard;
         if (guard && guard->isHoldingRespawn()) return;
@@ -844,6 +917,7 @@ class $modify(GuardPlayLayer, PlayLayer) {
         // Back to what the game itself would use.
         if (std::exchange(m_fields->m_testMode, false)) m_isTestMode = m_startPosObject != nullptr;
         PlayLayer::resetLevel();
+        this->updateCheating();
         if (!guard || !guard->isMissingObjects()) return;
         guard->keepObjectsHidden();
         this->startTestMode();
@@ -871,15 +945,23 @@ class $modify(GuardPlayLayer, PlayLayer) {
 };
 
 class $modify(GuardGameLayer, GJBaseGameLayer) {
+    // Right around the game's own code, so that only the game stands still. The hooks of other mods
+    // run as usual.
     static void onModify(auto& self) {
-        // Before other mods, so that nothing advances while the game stands still.
-        if (!self.setHookPriority("GJBaseGameLayer::update", Priority::First)) {
-            log::warn("Unable to set the priority of GJBaseGameLayer::update");
-        }
+        (void)self.setHookPriorityPre("GJBaseGameLayer::update", Priority::VeryLate);
     }
 
+    // Not calling the original is the point: the level must not move until the next attempt.
     void update(float dt) {
         if (s_frozenLayer == this) return;
         GJBaseGameLayer::update(dt);
     }
 };
+
+// Eclipse asks this again on every frame. Does nothing if the player doesn't have Eclipse.
+$on_game(Loaded) {
+    eclipse::modules::registerCheat("Evil GothamChess: Objects Stay Destroyed", [] {
+        auto layer = PlayLayer::get();
+        return layer && static_cast<GuardPlayLayer*>(layer)->m_fields->m_cheating;
+    });
+}

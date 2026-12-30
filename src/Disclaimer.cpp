@@ -9,7 +9,8 @@ namespace {
 
     constexpr auto TEXT =
         "<cy>This mod was made with AI.</c> <cj>Claude</c> (by Anthropic) wrote the code and made the angel, "
-        "the laser sounds and most of his lines, based on the ideas of <cg>KSol72</c>.\n\n"
+        "the laser sounds and most of his lines, based on the ideas of <cg>KSol72</c>. The voice when you "
+        "win is an <cy>AI imitation</c> from a meme, not the real GothamChess.\n\n"
         "It is a <cr>fan-made parody</c>, not made or endorsed by GothamChess, Chess.com or RobTop.";
 }
 

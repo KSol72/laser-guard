@@ -98,9 +98,9 @@ public:
         m_sparks.clear();
     }
 
-    // The game should stay frozen while this is true.
+    // The player must not respawn while this is true.
     bool isPlaying() const { return m_playing; }
-    // Sparks can still be flying after the game continues.
+    // Sparks can still be flying afterwards.
     bool hasVisuals() const {
         return m_eyeGlow > 0.f || !m_beams.empty() || !m_blasts.empty() || !m_sparks.empty();
     }
@@ -357,9 +357,9 @@ private:
     }
 };
 
-// Splits the time between dying and respawning into the lasers and the game's own death effect.
+// Splits the time between dying and respawning into the lasers and a moment to see the result.
 struct Pace {
-    // With this the lasers run at normal speed and the game's own effect gets its usual second.
+    // Up to this time the lasers don't get slower than normal.
     static constexpr float NORMAL_TOTAL = LaserShow::NORMAL_END + 1.f;
 
     float speed = 1.f;
